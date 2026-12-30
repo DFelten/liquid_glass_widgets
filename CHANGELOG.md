@@ -3,6 +3,7 @@
 ## Bug Fixes
 
 - **`GlassSegmentedControl` and `GlassPullDownButton` in scroll views:** A swipe that starts on the control now scrolls the page without lifting the pill, selecting a segment, or opening the menu. A finger that rests for 150 ms still takes hold of the control, as on iOS: the selected pill lifts, an unselected segment dims and is selected on release. `GlassMenu(enableContinuousSwipe: true)` behaves the same; controls outside a scroll view react on touch down as before.
+- **`GlassButton` flashed white when pressed in standard quality:** The shader added its own glow on top of the ambient base light and the sheen, which washed the surface and its rim out to white on light pages. The press now brightens as much as a native iOS 27 glass button. The dark-mode lift (`GlassDefaults.ambientBaseLightDark`), so far an estimate, is now measured too and goes from 0.14 to 0.3.
 
 # 1.35.0
 
