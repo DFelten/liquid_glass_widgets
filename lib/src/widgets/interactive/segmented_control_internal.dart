@@ -21,10 +21,12 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
 
 import '../../../constants/glass_defaults.dart';
 import '../../renderer/liquid_glass_renderer.dart';
 import '../../types/glass_interaction_behavior.dart';
+import '../../utils/scroll_touch_delay.dart';
 import '../../../theme/glass_theme.dart';
 import '../../../types/glass_quality.dart';
 import '../../../types/glass_style.dart';
@@ -141,6 +143,16 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   bool _isDown = false;
   bool _isDragging = false;
 
+  /// Whether the current touch may still scroll the page around the control.
+  /// The control then reacts in [_onHoldStart] instead of on touch down.
+  bool _isTouchDelayed = false;
+
+  /// Whether [ScrollTouchDelayRecognizer] has claimed the current touch.
+  bool _isHeld = false;
+
+  /// Segment under a delayed touch, selected in [_onHoldStart].
+  int? _delayedSegment;
+
   /// Current main-axis alignment of the indicator in the range [-1, 1].
   late double _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
 
@@ -184,9 +196,44 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
 
   // ── Gesture handlers ──────────────────────────────────────────────────────
 
-  void _onDragDown(DragDownDetails details) {
-    if (!widget.enabled) return;
+  void _onPointerDown(PointerDownEvent event) {
+    if (!mounted) return;
+    _delayedSegment = null;
+    _isTouchDelayed = delaysTouchForScroll(context, event);
+    if (!_isTouchDelayed) setState(() => _isDown = true);
+  }
+
+  void _onPointerCancel(PointerCancelEvent event) {
+    if (!mounted) return;
+    if (_isHeld && _isDragging) {
+      // A claimed long press reports no cancel of its own.
+      _onDragCancel();
+    } else if (!_isDragging) {
+      setState(() => _isDown = false);
+    }
+    _isHeld = false;
+  }
+
+  void _onHoldStart(LongPressStartDetails details) {
+    _isHeld = true;
     setState(() => _isDown = true);
+    final segment = _delayedSegment;
+    if (segment != null) _onSegmentTap(segment);
+  }
+
+  void _onHoldMoveUpdate(LongPressMoveUpdateDetails details) {
+    final offset = details.offsetFromOrigin;
+    final distance =
+        widget.direction == Axis.horizontal ? offset.dx : offset.dy;
+    // Same slop as the drag recognizer, so a resting finger doesn't pull the
+    // pill off its segment.
+    if (!_isDragging && distance.abs() < kTouchSlop) return;
+    _onDragUpdate(DragUpdateDetails(globalPosition: details.globalPosition));
+  }
+
+  void _onHoldEnd(LongPressEndDetails details) {
+    _isHeld = false;
+    if (_isDragging) _onDragEnd(DragEndDetails(velocity: details.velocity));
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
@@ -194,6 +241,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     final nextAlignment =
         _getAlignmentFromGlobalPosition(details.globalPosition);
     setState(() {
+      _isDown = true;
       _isDragging = true;
       _mainAlign = nextAlignment;
     });
@@ -261,6 +309,14 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
         _isDown = false;
         _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
       });
+    }
+  }
+
+  void _onSegmentTapDown(int index) {
+    if (_isTouchDelayed) {
+      _delayedSegment = index;
+    } else {
+      _onSegmentTap(index);
     }
   }
 
@@ -411,33 +467,22 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
           )
         : null;
 
-    return Listener(
+    final control = Listener(
       behavior: HitTestBehavior.opaque,
       // Raw pointer events fire BEFORE gesture recognizers and never compete
-      // in the gesture arena, so _isDown is always set on the very first event.
-      onPointerDown: widget.enabled
-          ? (_) {
-              if (mounted) setState(() => _isDown = true);
-            }
-          : null,
+      // in the gesture arena, so _isDown is always set on the very first event,
+      // unless the touch may still scroll the page.
+      onPointerDown: widget.enabled ? _onPointerDown : null,
       // On finger/button lift, clear _isDown if not mid-drag.
       onPointerUp: widget.enabled
           ? (_) {
               if (mounted && !_isDragging) setState(() => _isDown = false);
             }
           : null,
-      onPointerCancel: widget.enabled
-          ? (_) {
-              if (mounted && !_isDragging) setState(() => _isDown = false);
-            }
-          : null,
+      onPointerCancel: widget.enabled ? _onPointerCancel : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: true,
-        onHorizontalDragDown:
-            widget.enabled && widget.direction == Axis.horizontal
-                ? _onDragDown
-                : null,
         onHorizontalDragUpdate:
             widget.enabled && widget.direction == Axis.horizontal
                 ? _onDragUpdate
@@ -450,9 +495,6 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
             widget.enabled && widget.direction == Axis.horizontal
                 ? _onDragCancel
                 : null,
-        onVerticalDragDown: widget.enabled && widget.direction == Axis.vertical
-            ? _onDragDown
-            : null,
         onVerticalDragUpdate:
             widget.enabled && widget.direction == Axis.vertical
                 ? _onDragUpdate
@@ -806,6 +848,23 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
         ),
       ),
     );
+
+    return RawGestureDetector(
+      excludeFromSemantics: true,
+      gestures: {
+        if (widget.enabled)
+          ScrollTouchDelayRecognizer:
+              GestureRecognizerFactoryWithHandlers<ScrollTouchDelayRecognizer>(
+            () =>
+                ScrollTouchDelayRecognizer(context: context, debugOwner: this),
+            (instance) => instance
+              ..onLongPressStart = _onHoldStart
+              ..onLongPressMoveUpdate = _onHoldMoveUpdate
+              ..onLongPressEnd = _onHoldEnd,
+          ),
+      },
+      child: control,
+    );
   }
 
   // ── Segment content builder ───────────────────────────────────────────────
@@ -826,14 +885,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
               child: GestureDetector(
                 excludeFromSemantics: true,
                 onTap: widget.enabled ? () => _onSegmentTap(i) : null,
-                onTapDown: widget.enabled
-                    ? (_) {
-                        if (!widget.segments[i].enabled) return;
-                        if (i != widget.selectedIndex) {
-                          widget.onSegmentSelected(i);
-                        }
-                      }
-                    : null,
+                onTapDown: widget.enabled ? (_) => _onSegmentTapDown(i) : null,
                 behavior: HitTestBehavior.opaque,
                 child: GlassFocusRegion(
                   enabled: widget.enabled && widget.segments[i].enabled,
@@ -891,14 +943,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
             child: GestureDetector(
               excludeFromSemantics: true,
               onTap: widget.enabled ? () => _onSegmentTap(i) : null,
-              onTapDown: widget.enabled
-                  ? (_) {
-                      if (!widget.segments[i].enabled) return;
-                      if (i != widget.selectedIndex) {
-                        widget.onSegmentSelected(i);
-                      }
-                    }
-                  : null,
+              onTapDown: widget.enabled ? (_) => _onSegmentTapDown(i) : null,
               behavior: HitTestBehavior.opaque,
               child: GlassFocusRegion(
                 enabled: widget.enabled && widget.segments[i].enabled,
