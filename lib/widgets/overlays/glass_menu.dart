@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import '../../src/utils/glass_localizations.dart';
 import '../../src/utils/scroll_touch_delay.dart';
+import '../../src/utils/pointer_claim_notification.dart';
 import '../../src/widgets/surfaces/shell_chrome_barrier.dart';
 import '../../utils/glass_morph_controller.dart';
 import '../../utils/indicator_lens.dart';
