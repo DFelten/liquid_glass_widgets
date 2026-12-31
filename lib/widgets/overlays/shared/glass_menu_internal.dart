@@ -686,6 +686,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     _swipeStartPosition = event.position;
     _swipeArmed = false;
     _openedOnPointerDown = true;
+    PointerClaimNotification(_swipePointerId!).dispatch(context);
 
     _openMenu();
   }
