@@ -92,21 +92,24 @@ void main() {
       }
     }
 
-    testWidgets('keeps one chevron between two routes that both show it',
-        (tester) async {
-      await tester.pumpWidget(shellApp(const _Screen(title: 'Root')));
-      await settle(tester);
-      await _push(tester, const _Screen(title: 'Detail'));
-      await settle(tester);
-      await _push(tester, const _Screen(title: 'Deeper'));
+    for (final color in [null, const Color(0xFFFFFFFF)]) {
+      testWidgets(
+          'keeps one chevron between two routes that both show it '
+          '(${color == null ? 'default' : 'custom'} colour)', (tester) async {
+        await tester.pumpWidget(shellApp(const _Screen(title: 'Root')));
+        await settle(tester);
+        await _push(tester, _Screen(title: 'Detail', backButtonColor: color));
+        await settle(tester);
+        await _push(tester, _Screen(title: 'Deeper', backButtonColor: color));
 
-      // A cross-fade would draw the outgoing and the incoming one together.
-      for (var i = 0; i < 20; i++) {
-        await tester.pump(const Duration(milliseconds: 25));
-        expect(inHost(find.byIcon(CupertinoIcons.back)), findsOneWidget);
-      }
-      await settle(tester);
-    });
+        // A cross-fade would draw the outgoing and the incoming one together.
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 25));
+          expect(inHost(find.byIcon(CupertinoIcons.back)), findsOneWidget);
+        }
+        await settle(tester);
+      });
+    }
 
     testWidgets('a back-only cluster is still the 44pt circle', (tester) async {
       await tester.pumpWidget(shellApp(const _Screen(title: 'Root')));
@@ -917,6 +920,7 @@ class _Screen extends StatelessWidget {
     this.actions = const [],
     this.backButton = true,
     this.supplement = false,
+    this.backButtonColor,
   });
 
   final String title;
@@ -924,6 +928,7 @@ class _Screen extends StatelessWidget {
   final List<GlassBarItem> actions;
   final bool backButton;
   final bool supplement;
+  final Color? backButtonColor;
 
   @override
   Widget build(BuildContext context) {
@@ -934,6 +939,7 @@ class _Screen extends StatelessWidget {
         actions: actions,
         backButton: backButton,
         leadingItemsSupplementBackButton: supplement,
+        backButtonColor: backButtonColor,
       ),
       body: Center(child: Text('$title body')),
     );
