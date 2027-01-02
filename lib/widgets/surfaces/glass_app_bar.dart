@@ -73,9 +73,9 @@ enum GlassAppBarSurfaceStyle {
   ///
   /// When [GlassAppBar.automaticSurfaceVisibility] is `true` (the default),
   /// the surface stays completely invisible at scroll offset 0 (zero backdrop
-  /// filter cost) and fades in smoothly over
-  /// [GlassAppBar.surfaceAppearanceExtent] logical pixels as vertical content
-  /// scrolls beneath the bar.
+  /// filter cost) and appears at full strength as soon as vertical content
+  /// scrolls beneath the bar, like on iOS 27. Set
+  /// [GlassAppBar.surfaceAppearanceExtent] to fade it in over a distance.
   fullBlur,
 }
 
@@ -90,8 +90,8 @@ enum GlassAppBarSurfaceStyle {
 /// [GlassAppBarSurfaceStyle.automatic], which renders the native iOS 27
 /// scroll-under blurred bar surface with a 1-physical-pixel hairline bottom
 /// border as a sibling behind the bar's content and glass buttons — completely
-/// transparent at scroll offset 0 (zero backdrop filter cost) and fading in as
-/// vertical content scrolls underneath. Under [GlassStyle.ios26] and
+/// transparent at scroll offset 0 (zero backdrop filter cost) and appearing as
+/// soon as vertical content scrolls underneath. Under [GlassStyle.ios26] and
 /// [GlassStyle.classic] — or when `surfaceStyle: GlassAppBarSurfaceStyle.transparent`
 /// is passed — the bar stays completely transparent and defers edge treatment
 /// to [GlassScaffold.edgeStyle].
@@ -183,6 +183,7 @@ class GlassAppBar extends StatelessWidget
     this.surfaceStyle = GlassAppBarSurfaceStyle.automatic,
     this.automaticSurfaceVisibility = true,
     this.surfaceAppearanceExtent = kGlassAppBarSurfaceAppearanceExtent,
+    this.surfaceOpacity = 1.0,
     this.backdropBlurSigma = kGlassAppBarBackdropBlurSigma,
     this.backdropTint,
     this.bottomBorder,
@@ -202,6 +203,7 @@ class GlassAppBar extends StatelessWidget
           surfaceAppearanceExtent >= 0 &&
               surfaceAppearanceExtent < double.infinity,
         ),
+        assert(surfaceOpacity >= 0 && surfaceOpacity <= 1),
         assert(backdropBlurSigma >= 0 && backdropBlurSigma < double.infinity),
         pinnedActions = null,
         _explicitPinnedPadding = null,
@@ -253,6 +255,7 @@ class GlassAppBar extends StatelessWidget
     this.surfaceStyle = GlassAppBarSurfaceStyle.automatic,
     this.automaticSurfaceVisibility = true,
     this.surfaceAppearanceExtent = kGlassAppBarSurfaceAppearanceExtent,
+    this.surfaceOpacity = 1.0,
     this.backdropBlurSigma = kGlassAppBarBackdropBlurSigma,
     this.backdropTint,
     this.bottomBorder,
@@ -273,6 +276,7 @@ class GlassAppBar extends StatelessWidget
           surfaceAppearanceExtent >= 0 &&
               surfaceAppearanceExtent < double.infinity,
         ),
+        assert(surfaceOpacity >= 0 && surfaceOpacity <= 1),
         assert(backdropBlurSigma >= 0 && backdropBlurSigma < double.infinity),
         padding = padding ?? const EdgeInsets.symmetric(horizontal: 8),
         _explicitPinnedPadding = padding,
@@ -331,13 +335,13 @@ class GlassAppBar extends StatelessWidget
   /// [GlassStyle.classic].
   final GlassAppBarSurfaceStyle surfaceStyle;
 
-  /// Whether [GlassAppBarSurfaceStyle.fullBlur] fades in automatically as
+  /// Whether [GlassAppBarSurfaceStyle.fullBlur] appears automatically as
   /// vertical scroll content moves beneath the bar.
   ///
   /// Mirrors `CupertinoNavigationBar.automaticBackgroundVisibility`. Defaults
   /// to `true`: completely invisible at scroll offset 0 (zero backdrop filter
-  /// cost), fading smoothly to full strength over [surfaceAppearanceExtent]
-  /// logical pixels via [ScrollNotificationObserver]. Set to `false` to keep
+  /// cost), reaching full strength over [surfaceAppearanceExtent] logical
+  /// pixels via [ScrollNotificationObserver]. Set to `false` to keep
   /// the blurred surface and hairline border permanently visible.
   final bool automaticSurfaceVisibility;
 
@@ -345,13 +349,25 @@ class GlassAppBar extends StatelessWidget
   /// [GlassAppBarSurfaceStyle.fullBlur] interpolates from transparent to full
   /// strength when [automaticSurfaceVisibility] is `true`.
   ///
-  /// Defaults to `10.0`, matching Flutter's `CupertinoNavigationBar`. Pass
-  /// `0.0` to snap the surface visible immediately once scroll offset exceeds
-  /// zero.
+  /// Defaults to `0.0`, matching iOS 27, where the surface is fully visible
+  /// once scroll offset exceeds zero. Pass `10.0` to fade it in like Flutter's
+  /// `CupertinoNavigationBar`.
   final double surfaceAppearanceExtent;
 
-  /// Maximum Gaussian blur sigma (in logical pixels) for
+  /// Opacity of the [GlassAppBarSurfaceStyle.fullBlur] surface, from `0.0` to
+  /// `1.0`.
+  ///
+  /// Multiplies the scroll-driven visibility, so a page with a header image
+  /// behind the bar can hold the surface back while the image is visible and
+  /// bring it in afterwards. At `0.0` nothing is painted behind the bar and no
+  /// [BackdropFilter] is mounted. Defaults to `1.0`.
+  final double surfaceOpacity;
+
+  /// Gaussian blur sigma (in logical pixels) for
   /// [GlassAppBarSurfaceStyle.fullBlur] when fully scrolled under.
+  ///
+  /// Without a [backdropTint], scales the wide blur of the iOS 27 material,
+  /// which the default matches.
   ///
   /// Defaults to `20.0`. Set to `0.0` to render only [backdropTint] and
   /// [bottomBorder] without a [BackdropFilter]. Automatically bypassed when
@@ -362,10 +378,11 @@ class GlassAppBar extends StatelessWidget
   /// [GlassAppBarSurfaceStyle.fullBlur].
   ///
   /// Supports [CupertinoDynamicColor], resolved against the active
-  /// [GlassTheme.brightnessOf] brightness. When null, uses a light airy frost
-  /// tint (`#38FFFFFF` light / `#4D1C1C1E` dark) that preserves vivid
-  /// wallpapers while matching native iOS 27 separation, and upgrades to a
-  /// high-opacity fill under [GlassAccessibilityData.reduceTransparency].
+  /// [GlassTheme.brightnessOf] brightness. When null, recolours the content
+  /// like the native iOS 27 bar, with less contrast and more saturation, and
+  /// upgrades to a high-opacity fill under
+  /// [GlassAccessibilityData.reduceTransparency]. Setting a tint replaces that
+  /// material with a plain blur below the tint.
   final Color? backdropTint;
 
   /// Optional bottom border for [GlassAppBarSurfaceStyle.fullBlur].
@@ -876,6 +893,7 @@ class GlassAppBar extends StatelessWidget
       ),
       automaticSurfaceVisibility: automaticSurfaceVisibility,
       surfaceAppearanceExtent: surfaceAppearanceExtent,
+      surfaceOpacity: surfaceOpacity,
       backdropBlurSigma: backdropBlurSigma,
       backdropTint: backdropTint,
       bottomBorder: bottomBorder,

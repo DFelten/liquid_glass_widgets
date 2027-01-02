@@ -11,10 +11,19 @@ import 'package:liquid_glass_widgets/utils/glass_quality_adapter.dart';
 import '../../shared/test_helpers.dart';
 
 void main() {
-  /// Finds the scroll-under surface's [BackdropFilter], if currently mounted.
-  Finder findScrollUnderBackdropFilter() => find.descendant(
+  /// Finds every [BackdropFilter] of the scroll-under surface.
+  Finder findScrollUnderBackdropFilters() => find.descendant(
         of: find.byType(GlassAppBarScrollUnderSurface),
         matching: find.byType(BackdropFilter),
+      );
+
+  /// Finds the scroll-under surface's topmost [BackdropFilter], if currently
+  /// mounted. The iOS 27 material has a second one below it.
+  Finder findScrollUnderBackdropFilter() => find.descendant(
+        of: find.byType(GlassAppBarScrollUnderSurface),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is BackdropFilter && widget.child is DecoratedBox,
+        ),
       );
 
   /// Finds the scroll-under surface's [DecoratedBox], if currently mounted.
@@ -22,6 +31,58 @@ void main() {
         of: find.byType(GlassAppBarScrollUnderSurface),
         matching: find.byType(DecoratedBox),
       );
+
+  /// Expects the iOS 27 material at [strength]: a faint wide blur below the
+  /// recoloured, barely blurred content.
+  void expectMaterial(
+    WidgetTester tester, {
+    double strength = 1.0,
+    bool isDark = false,
+  }) {
+    final filters = tester
+        .widgetList<BackdropFilter>(findScrollUnderBackdropFilters())
+        .map((filter) => filter.filterConfig)
+        .toList();
+    expect(filters, [
+      ImageFilterConfig.compose(
+        outer: ImageFilterConfig(
+          ui.ColorFilter.matrix(<double>[
+            ...[1, 0, 0, 0, 0],
+            ...[0, 1, 0, 0, 0],
+            ...[0, 0, 1, 0, 0],
+            ...[0, 0, 0, 0.6 * strength, 0],
+          ]),
+        ),
+        inner: ImageFilterConfig.blur(
+          sigmaX: 20.0 * strength * 1.8,
+          sigmaY: 20.0 * strength * 1.8,
+          bounded: true,
+        ),
+      ),
+      ImageFilterConfig.compose(
+        outer: ImageFilterConfig(
+          ui.ColorFilter.matrix(
+            glassAppBarMaterialMatrix(strength, isDark: isDark),
+          ),
+        ),
+        inner: ImageFilterConfig.blur(
+          sigmaX: 3.0 * strength,
+          sigmaY: 3.0 * strength,
+          bounded: true,
+        ),
+      ),
+    ]);
+    final decoration = tester
+        .widget<DecoratedBox>(findScrollUnderDecoratedBox())
+        .decoration as BoxDecoration;
+    expect(decoration.color, isNull);
+    final hairline =
+        isDark ? kGlassAppBarHairlineDark : kGlassAppBarHairlineLight;
+    expect(
+      (decoration.border! as Border).bottom.color.a,
+      closeTo(hairline.a * strength, 1e-2),
+    );
+  }
 
   Widget buildScrollableScaffold({
     GlassAppBar appBar = const GlassAppBar(title: Text('Messages')),
@@ -97,8 +158,8 @@ void main() {
 
   group('GlassAppBar scroll-under surface (#534)', () {
     testWidgets(
-      'ios27 automatic default: transparent at offset 0, interpolates over '
-      '10pt, reaches full blur + 1px hairline, and hides again at top',
+      'ios27 automatic default: transparent at offset 0, full material + 1px '
+      'hairline from the first scrolled half point, and hides again at top',
       (tester) async {
         final controller = ScrollController();
         addTearDown(controller.dispose);
@@ -114,61 +175,20 @@ void main() {
         expect(findScrollUnderBackdropFilter(), findsNothing);
         expect(findScrollUnderDecoratedBox(), findsNothing);
 
-        // Mid-transition (5 logical px / 10 extent => visibility = 0.5).
-        controller.jumpTo(5.0);
-        await tester.pump();
+        // Fully visible as soon as content has scrolled under the bar.
+        for (final offset in [0.5, 50.0]) {
+          controller.jumpTo(offset);
+          await tester.pump();
 
-        expect(findScrollUnderBackdropFilter(), findsOneWidget);
-        final midFilter =
-            tester.widget<BackdropFilter>(findScrollUnderBackdropFilter());
-        expect(
-          midFilter.filter,
-          equals(
-            ui.ImageFilter.blur(
-              sigmaX: 10.0,
-              sigmaY: 10.0,
-              tileMode: ui.TileMode.clamp,
-            ),
-          ),
-        );
-        final midDec = tester
-            .widget<DecoratedBox>(findScrollUnderDecoratedBox())
-            .decoration as BoxDecoration;
-        expect(
-          midDec.color!.a,
-          closeTo(kGlassAppBarBlurTintLight.a * 0.5, 1e-2),
-        );
-        final midBorder = (midDec.border! as Border).bottom;
-        expect(midBorder.width, closeTo(1.0 / 3.0, 1e-6));
-        expect(
-          midBorder.color.a,
-          closeTo(kGlassAppBarHairlineLight.a * 0.5, 1e-2),
-        );
-
-        // Fully scrolled under (50 logical px >= 10 => visibility = 1.0).
-        controller.jumpTo(50.0);
-        await tester.pump();
-
-        final fullFilter =
-            tester.widget<BackdropFilter>(findScrollUnderBackdropFilter());
-        expect(
-          fullFilter.filter,
-          equals(
-            ui.ImageFilter.blur(
-              sigmaX: 20.0,
-              sigmaY: 20.0,
-              tileMode: ui.TileMode.clamp,
-            ),
-          ),
-        );
-        final fullDec = tester
-            .widget<DecoratedBox>(findScrollUnderDecoratedBox())
-            .decoration as BoxDecoration;
-        expect(fullDec.color!.toARGB32(), kGlassAppBarBlurTintLight.toARGB32());
-        final fullBorder = (fullDec.border! as Border).bottom;
-        expect(
-            fullBorder.color.toARGB32(), kGlassAppBarHairlineLight.toARGB32());
-        expect(fullBorder.width, closeTo(1.0 / 3.0, 1e-6));
+          expectMaterial(tester);
+          final border = ((tester
+                      .widget<DecoratedBox>(findScrollUnderDecoratedBox())
+                      .decoration as BoxDecoration)
+                  .border! as Border)
+              .bottom;
+          expect(border.color.toARGB32(), kGlassAppBarHairlineLight.toARGB32());
+          expect(border.width, closeTo(1.0 / 3.0, 1e-6));
+        }
 
         // Scroll back to 0 => surface disappears completely (zero BackdropFilter).
         controller.jumpTo(0.0);
@@ -179,8 +199,7 @@ void main() {
       },
     );
 
-    testWidgets(
-        'dark mode uses calibrated dark frost tint and white 0.10 hairline',
+    testWidgets('dark mode uses the dark material and white 0.10 hairline',
         (tester) async {
       final controller = ScrollController();
       addTearDown(controller.dispose);
@@ -198,7 +217,7 @@ void main() {
       final dec = tester
           .widget<DecoratedBox>(findScrollUnderDecoratedBox())
           .decoration as BoxDecoration;
-      expect(dec.color!.toARGB32(), kGlassAppBarBlurTintDark.toARGB32());
+      expectMaterial(tester, isDark: true);
       final border = (dec.border! as Border).bottom;
       expect(border.color.toARGB32(), kGlassAppBarHairlineDark.toARGB32());
     });
@@ -602,10 +621,7 @@ void main() {
         );
         controller.jumpTo(10.0);
         await tester.pump();
-        var dec = tester
-            .widget<DecoratedBox>(findScrollUnderDecoratedBox())
-            .decoration as BoxDecoration;
-        expect(dec.color!.a, closeTo(kGlassAppBarBlurTintLight.a, 1e-2));
+        expectMaterial(tester);
 
         // Expand appearanceExtent to 40 -> at offset 10 visibility drops to 0.25.
         await tester.pumpWidget(
@@ -618,10 +634,7 @@ void main() {
           ),
         );
         await tester.pump();
-        dec = tester
-            .widget<DecoratedBox>(findScrollUnderDecoratedBox())
-            .decoration as BoxDecoration;
-        expect(dec.color!.a, closeTo(kGlassAppBarBlurTintLight.a * 0.25, 1e-2));
+        expectMaterial(tester, strength: 0.25);
 
         // Flip automaticSurfaceVisibility to false -> immediately snaps to 1.0.
         await tester.pumpWidget(
@@ -635,10 +648,7 @@ void main() {
           ),
         );
         await tester.pump();
-        dec = tester
-            .widget<DecoratedBox>(findScrollUnderDecoratedBox())
-            .decoration as BoxDecoration;
-        expect(dec.color!.a, closeTo(kGlassAppBarBlurTintLight.a, 1e-2));
+        expectMaterial(tester);
       },
     );
 
@@ -662,10 +672,7 @@ void main() {
         controller.jumpTo(0.5);
         await tester.pump();
 
-        final dec = tester
-            .widget<DecoratedBox>(findScrollUnderDecoratedBox())
-            .decoration as BoxDecoration;
-        expect(dec.color!.toARGB32(), kGlassAppBarBlurTintLight.toARGB32());
+        expectMaterial(tester);
 
         controller.jumpTo(0.0);
         await tester.pump();
@@ -817,15 +824,14 @@ void main() {
         final filter =
             tester.widget<BackdropFilter>(findScrollUnderBackdropFilter());
         expect(
-          filter.filter,
-          equals(
-            ui.ImageFilter.blur(
-              sigmaX: 12.0,
-              sigmaY: 12.0,
-              tileMode: ui.TileMode.clamp,
-            ),
+          filter.filterConfig,
+          const ImageFilterConfig.blur(
+            sigmaX: 12.0,
+            sigmaY: 12.0,
+            bounded: true,
           ),
         );
+        expect(findScrollUnderBackdropFilters(), findsOneWidget);
         final dec = tester
             .widget<DecoratedBox>(findScrollUnderDecoratedBox())
             .decoration as BoxDecoration;
@@ -1313,10 +1319,7 @@ void main() {
         await tester.pump();
 
         expect(findScrollUnderBackdropFilter(), findsOneWidget);
-        final dec = tester
-            .widget<DecoratedBox>(findScrollUnderDecoratedBox())
-            .decoration as BoxDecoration;
-        expect(dec.color!.toARGB32(), kGlassAppBarBlurTintLight.toARGB32());
+        expectMaterial(tester);
       },
     );
 
@@ -1372,6 +1375,107 @@ void main() {
       },
       variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     );
+
+    test('material matches UINavigationBar over flat colours', () {
+      List<int> over(Color color, {required bool isDark}) {
+        final m = glassAppBarMaterialMatrix(1.0, isDark: isDark);
+        final rgb = [color.r * 255, color.g * 255, color.b * 255];
+        return [
+          for (var row = 0; row < 3; row++)
+            (m[row * 5] * rgb[0] +
+                    m[row * 5 + 1] * rgb[1] +
+                    m[row * 5 + 2] * rgb[2] +
+                    m[row * 5 + 4])
+                .round()
+                .clamp(0, 255),
+        ];
+      }
+
+      // Read from screenshots of iOS 27.0 and 27.3, which are identical.
+      final native = {
+        const Color(0xFF000000): ([136, 136, 136], [8, 8, 8]),
+        const Color(0xFF404040): ([168, 168, 168], [34, 34, 34]),
+        const Color(0xFF808080): ([200, 200, 200], [59, 59, 59]),
+        const Color(0xFFC0C0C0): ([230, 231, 231], [85, 85, 85]),
+        const Color(0xFFFFFFFF): ([255, 255, 255], [109, 110, 109]),
+        const Color(0xFFFF0000): ([255, 129, 129], [130, 2, 2]),
+        const Color(0xFF00FF00): ([113, 255, 113], [0, 117, 0]),
+        const Color(0xFF0000FF): ([133, 133, 255], [6, 6, 133]),
+      };
+      for (final MapEntry(key: color, value: (light, dark)) in native.entries) {
+        for (var channel = 0; channel < 3; channel++) {
+          expect(
+              over(color, isDark: false)[channel], closeTo(light[channel], 2),
+              reason: 'light $color');
+          expect(over(color, isDark: true)[channel], closeTo(dark[channel], 2),
+              reason: 'dark $color');
+        }
+      }
+    });
+
+    testWidgets('surfaceOpacity holds the surface back without remounting',
+        (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      Widget build(double opacity, {bool automatic = true}) =>
+          buildScrollableScaffold(
+            controller: controller,
+            appBar: GlassAppBar(
+              title: const Text('Header'),
+              surfaceOpacity: opacity,
+              automaticSurfaceVisibility: automatic,
+            ),
+          );
+      Finder localGroup() =>
+          find.byKey(const ValueKey('glass_app_bar_backdrop_hoist'));
+
+      await tester.pumpWidget(build(0.0));
+      controller.jumpTo(100.0);
+      await tester.pump();
+      final title = tester.element(find.text('Header'));
+      final body = tester.element(find.byType(ListView));
+      expect(findScrollUnderBackdropFilters(), findsNothing);
+      expect(findScrollUnderDecoratedBox(), findsNothing);
+      // Nothing to sample, so the buttons stay in the scaffold's group, and
+      // the scaffold doesn't step in with its own fade.
+      expect(localGroup(), findsNothing);
+      expect(
+        tester
+            .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect))
+            .fadeTop,
+        isFalse,
+      );
+
+      await tester.pumpWidget(build(0.5));
+      expectMaterial(tester, strength: 0.5);
+      expect(localGroup(), findsOneWidget);
+
+      await tester.pumpWidget(build(1.0));
+      expectMaterial(tester);
+
+      // Still hidden at rest, whatever the opacity.
+      controller.jumpTo(0.0);
+      await tester.pump();
+      expect(findScrollUnderBackdropFilters(), findsNothing);
+
+      await tester.pumpWidget(build(0.0, automatic: false));
+      expect(findScrollUnderBackdropFilters(), findsNothing);
+      expect(localGroup(), findsNothing);
+
+      expect(tester.element(find.text('Header')), same(title));
+      expect(tester.element(find.byType(ListView)), same(body));
+    });
+
+    test('rejects a surfaceOpacity outside 0 to 1', () {
+      for (final opacity in [-0.1, 1.1]) {
+        expect(
+            () => GlassAppBar(surfaceOpacity: opacity), throwsAssertionError);
+        expect(
+          () => GlassAppBar.pinned(surfaceOpacity: opacity),
+          throwsAssertionError,
+        );
+      }
+    });
 
     test('rejects infinite surfaceAppearanceExtent and backdropBlurSigma', () {
       expect(
@@ -1871,31 +1975,13 @@ void main() {
         pageCtrl.jumpTo(120.0);
         await tester.pump();
         expect(findScrollUnderBackdropFilter(), findsOneWidget);
-        expect(
-          tester.widget<BackdropFilter>(findScrollUnderBackdropFilter()).filter,
-          equals(
-            ui.ImageFilter.blur(
-              sigmaX: 20.0,
-              sigmaY: 20.0,
-              tileMode: ui.TileMode.clamp,
-            ),
-          ),
-        );
+        expectMaterial(tester);
 
         menuCtrl.open();
         await tester.pumpAndSettle();
         expect(find.text('Option 0'), findsOneWidget);
         expect(findScrollUnderBackdropFilter(), findsOneWidget);
-        expect(
-          tester.widget<BackdropFilter>(findScrollUnderBackdropFilter()).filter,
-          equals(
-            ui.ImageFilter.blur(
-              sigmaX: 20.0,
-              sigmaY: 20.0,
-              tileMode: ui.TileMode.clamp,
-            ),
-          ),
-        );
+        expectMaterial(tester);
 
         // Scroll inside the open menu — GlassAppBar fullBlur stays intact.
         await tester.drag(find.text('Option 1'), const Offset(0, -140));
@@ -2215,18 +2301,7 @@ void main() {
             findsOneWidget,
             reason: 'pinned=$usePinned must restore fullBlur on frame 0',
           );
-          expect(
-            tester
-                .widget<BackdropFilter>(findScrollUnderBackdropFilter())
-                .filter,
-            equals(
-              ui.ImageFilter.blur(
-                sigmaX: 20.0,
-                sigmaY: 20.0,
-                tileMode: ui.TileMode.clamp,
-              ),
-            ),
-          );
+          expectMaterial(tester);
           expect(
             find.byKey(const ValueKey('glass_app_bar_backdrop_hoist')),
             findsOneWidget,

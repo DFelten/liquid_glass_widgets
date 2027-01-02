@@ -8,10 +8,12 @@
 // - On iOS 26.0, `.automatic` resolves to `.soft` (`_UIScrollPocket`, graduated
 //   variable blur extending ~65 pt below the bar, no bottom border).
 // - On iOS 27.0, `.automatic` resolves to `.hard` (`UIKit.ScrollEdgeEffectView`,
-//   spanning exact status-bar + nav-bar bounds, `alpha = 0` at scroll offset 0,
-//   full-width backdrop blur with a subtle airy frost veil that preserves vivid
-//   wallpapers, and a 1-physical-pixel (`1 / devicePixelRatio`) hairline bottom
-//   border at `#000000 @ 0.10` in light mode and `#FFFFFF @ 0.10` in dark mode).
+//   spanning exact status-bar + nav-bar bounds, `alpha = 0` at scroll offset 0
+//   and full strength from the first scrolled half point, a wide blur laid over
+//   the barely blurred content, a colour matrix that halves the contrast and
+//   lifts the brightness, and a 1-physical-pixel (`1 / devicePixelRatio`)
+//   hairline bottom border at `#000000 @ 0.10` in light mode and
+//   `#FFFFFF @ 0.10` in dark mode). iOS 27.3 renders the same pixels.
 
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -64,22 +66,37 @@ double resolveGlassAppBarSurfaceOverhang({
 }
 
 /// Default scroll distance (in logical pixels) over which the scroll-under
-/// surface fades from transparent to full strength, matching
-/// `CupertinoNavigationBar.automaticBackgroundVisibility`.
-const double kGlassAppBarSurfaceAppearanceExtent = 10.0;
+/// surface fades from transparent to full strength.
+///
+/// Zero, since iOS 27 shows the whole surface as soon as content has scrolled
+/// under the bar.
+const double kGlassAppBarSurfaceAppearanceExtent = 0.0;
 
 /// Default Gaussian blur sigma (in logical pixels) for
 /// [GlassAppBarSurfaceStyle.fullBlur] when fully scrolled under.
 const double kGlassAppBarBackdropBlurSigma = 20.0;
 
-/// Light-mode translucent frost tint for [GlassAppBarSurfaceStyle.fullBlur].
+/// Sigma of the iOS 27 material's wide blur per unit of `backdropBlurSigma`, so
+/// that the default of [kGlassAppBarBackdropBlurSigma] renders the native one.
 ///
-/// Airy enough to preserve vivid wallpapers (matching iOS 27's
-/// `ScrollEdgeEffectView`) while producing crisp frosted separation over light
-/// pages when paired with the Gaussian blur.
+/// This and the two constants below are fitted to screenshots of a
+/// `UINavigationBar`, whose layers use other blur filters than Flutter.
+const double kGlassAppBarMaterialBlurScale = 1.8;
+
+/// Opacity of the iOS 27 material's wide blur, which lets the content below
+/// show through faintly.
+const double kGlassAppBarMaterialBlurOpacity = 0.6;
+
+/// Blur sigma (in logical pixels) of the content that shows through the wide
+/// blur.
+const double kGlassAppBarMaterialContentBlurSigma = 3.0;
+
+/// Light-mode tint of the surface when it has no [BackdropFilter] to recolour
+/// the content with.
 const Color kGlassAppBarBlurTintLight = Color(0x38FFFFFF);
 
-/// Dark-mode translucent frost tint for [GlassAppBarSurfaceStyle.fullBlur].
+/// Dark-mode tint of the surface when it has no [BackdropFilter] to recolour
+/// the content with.
 const Color kGlassAppBarBlurTintDark = Color(0x4D1C1C1E);
 
 /// High-opacity light fallback fill when Reduce Transparency is active.
@@ -159,6 +176,43 @@ class GlassScaffoldTopEdgePolicy extends InheritedWidget {
   bool updateShouldNotify(GlassScaffoldTopEdgePolicy oldWidget) =>
       suppressAutomaticFullBlur != oldWidget.suppressAutomaticFullBlur;
 }
+
+/// Colour matrix of the iOS 27 scroll-under material at [strength], where 0 is
+/// the identity.
+///
+/// Lowers the contrast, lifts the brightness and boosts the saturation (Rec.
+/// 709 luminance). Fitted to a `UINavigationBar` over flat colours: black
+/// content becomes 136 in light mode, white content 110 in dark mode.
+List<double> glassAppBarMaterialMatrix(
+  double strength, {
+  required bool isDark,
+}) {
+  final (double contrast, double saturation, double lift) =
+      isDark ? (0.4, 0.105, 8.0) : (0.5, 0.13, 136.0);
+  final double own = 1.0 + (contrast + saturation - 1.0) * strength;
+  final double red = -0.2126 * saturation * strength;
+  final double green = -0.7152 * saturation * strength;
+  final double blue = -0.0722 * saturation * strength;
+  final double offset = lift * strength;
+  return <double>[
+    ...[own + red, green, blue, 0.0, offset],
+    ...[red, own + green, blue, 0.0, offset],
+    ...[red, green, own + blue, 0.0, offset],
+    ...[0.0, 0.0, 0.0, 1.0, 0.0],
+  ];
+}
+
+List<double> _opacityMatrix(double opacity) => <double>[
+      ...[1.0, 0.0, 0.0, 0.0, 0.0],
+      ...[0.0, 1.0, 0.0, 0.0, 0.0],
+      ...[0.0, 0.0, 1.0, 0.0, 0.0],
+      ...[0.0, 0.0, 0.0, opacity, 0.0],
+    ];
+
+/// Blur that only samples the surface itself, so the content below the bar
+/// doesn't bleed into it.
+ImageFilterConfig _boundedBlur(double sigma) =>
+    ImageFilterConfig.blur(sigmaX: sigma, sigmaY: sigma, bounded: true);
 
 Color _resolveColorForBrightness(
   Color color,
@@ -257,6 +311,7 @@ class GlassAppBarScrollUnderSurface extends StatefulWidget {
     super.key,
     required this.automaticVisibility,
     required this.appearanceExtent,
+    this.opacity = 1.0,
     required this.blurSigma,
     required this.tint,
     required this.bottomBorder,
@@ -267,6 +322,9 @@ class GlassAppBarScrollUnderSurface extends StatefulWidget {
 
   final bool automaticVisibility;
   final double appearanceExtent;
+
+  /// Multiplies the scroll-driven visibility.
+  final double opacity;
   final double blurSigma;
   final Color? tint;
   final BorderSide? bottomBorder;
@@ -559,7 +617,8 @@ class _GlassAppBarScrollUnderSurfaceState
         valueListenable: _visibility,
         builder: (context, rawVisibility, _) {
           final double visibility =
-              (rawVisibility * materializeGlass).clamp(0.0, 1.0);
+              (rawVisibility * materializeGlass * widget.opacity)
+                  .clamp(0.0, 1.0);
           if (visibility <= 0.0) return const SizedBox.shrink();
 
           final Color effectiveTint = baseTint.withValues(
@@ -575,28 +634,66 @@ class _GlassAppBarScrollUnderSurfaceState
                   ),
                 );
 
+          final double sigma =
+              skipBackdropBlur ? 0.0 : widget.blurSigma * visibility;
+          final bool usesMaterial = sigma > 0.0 && explicitTint == null;
+
           final Widget decorated = DecoratedBox(
             decoration: BoxDecoration(
-              color: effectiveTint,
+              color: usesMaterial ? null : effectiveTint,
               border: effectiveBorder,
             ),
             child: const SizedBox.expand(),
           );
 
-          final double sigma =
-              skipBackdropBlur ? 0.0 : widget.blurSigma * visibility;
           if (sigma <= 0.0) {
             return decorated;
           }
+          if (!usesMaterial) {
+            return ClipRect(
+              child: BackdropFilter(
+                filterConfig: _boundedBlur(sigma),
+                child: decorated,
+              ),
+            );
+          }
 
           return ClipRect(
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(
-                sigmaX: sigma,
-                sigmaY: sigma,
-                tileMode: ui.TileMode.clamp,
-              ),
-              child: decorated,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                BackdropFilter(
+                  filterConfig: ImageFilterConfig.compose(
+                    outer: ImageFilterConfig(
+                      ui.ColorFilter.matrix(
+                        _opacityMatrix(
+                          kGlassAppBarMaterialBlurOpacity * visibility,
+                        ),
+                      ),
+                    ),
+                    inner: _boundedBlur(
+                      sigma * kGlassAppBarMaterialBlurScale,
+                    ),
+                  ),
+                  child: const SizedBox.expand(),
+                ),
+                BackdropFilter(
+                  filterConfig: ImageFilterConfig.compose(
+                    outer: ImageFilterConfig(
+                      ui.ColorFilter.matrix(
+                        glassAppBarMaterialMatrix(visibility, isDark: isDark),
+                      ),
+                    ),
+                    inner: _boundedBlur(
+                      math.min(
+                        sigma,
+                        kGlassAppBarMaterialContentBlurSigma * visibility,
+                      ),
+                    ),
+                  ),
+                  child: decorated,
+                ),
+              ],
             ),
           );
         },
@@ -626,6 +723,7 @@ class GlassAppBarBackdropHost extends StatefulWidget {
     this.surfaceOverhang = 0.0,
     required this.automaticSurfaceVisibility,
     required this.surfaceAppearanceExtent,
+    this.surfaceOpacity = 1.0,
     required this.backdropBlurSigma,
     required this.backdropTint,
     required this.bottomBorder,
@@ -642,6 +740,7 @@ class GlassAppBarBackdropHost extends StatefulWidget {
   final double surfaceOverhang;
   final bool automaticSurfaceVisibility;
   final double surfaceAppearanceExtent;
+  final double surfaceOpacity;
   final double backdropBlurSigma;
   final Color? backdropTint;
   final BorderSide? bottomBorder;
@@ -701,6 +800,7 @@ class _GlassAppBarBackdropHostState extends State<GlassAppBarBackdropHost> {
   @override
   Widget build(BuildContext context) {
     final bool isolateForBlur = widget.usesFullBlur &&
+        widget.surfaceOpacity > 0.0 &&
         (!widget.automaticSurfaceVisibility || _scrolledUnder);
     final bool hasEnclosing = GlassBackdropGroup.keyOf(context) != null;
     final bool startsLocalGroup =
@@ -721,6 +821,7 @@ class _GlassAppBarBackdropHostState extends State<GlassAppBarBackdropHost> {
             child: GlassAppBarScrollUnderSurface(
               automaticVisibility: widget.automaticSurfaceVisibility,
               appearanceExtent: widget.surfaceAppearanceExtent,
+              opacity: widget.surfaceOpacity,
               blurSigma: widget.backdropBlurSigma,
               tint: widget.backdropTint,
               bottomBorder: widget.bottomBorder,

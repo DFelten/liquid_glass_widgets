@@ -549,9 +549,7 @@ class _HomePageState extends State<HomePage> {
         // While over the dark hero photo, suppress the light scroll-under blur,
         // tint, and hairline so there is zero top-edge grey smear in Light Mode.
         surfaceStyle: GlassAppBarSurfaceStyle.fullBlur,
-        backdropBlurSigma: onHero ? 0.0 : 20.0,
-        backdropTint: onHero ? const Color(0x00000000) : null,
-        bottomBorder: onHero ? BorderSide.none : null,
+        surfaceOpacity: onHero ? 0.0 : 1.0,
         leading: widget.onExit == null
             ? null
             : _buildExitButton(forceDarkHeroChrome, chromeColor),

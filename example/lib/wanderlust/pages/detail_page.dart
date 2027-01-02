@@ -246,9 +246,7 @@ class _DetailPageState extends State<DetailPage> {
             // Keep surfaceStyle constant so GlassScaffold never remounts body
             // when scrolling past the parallax hero.
             surfaceStyle: GlassAppBarSurfaceStyle.fullBlur,
-            backdropBlurSigma: _pastHero ? 20.0 : 0.0,
-            backdropTint: _pastHero ? null : const Color(0x00000000),
-            bottomBorder: _pastHero ? null : BorderSide.none,
+            surfaceOpacity: _pastHero ? 1.0 : 0.0,
             leading: GlassIconButton(
               useOwnLayer: true,
               icon: const Icon(CupertinoIcons.back),

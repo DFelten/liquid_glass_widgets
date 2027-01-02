@@ -529,7 +529,8 @@ class GlassScaffold extends StatelessWidget {
     final adaptiveSuppressesBarFullBlur =
         adaptiveQuality == GlassQuality.minimal &&
             (topEdgeFade ?? edgeFade) &&
-            (bar is! GlassAppBar || bar.backdropBlurSigma > 0.0);
+            (bar is! GlassAppBar ||
+                (bar.backdropBlurSigma > 0.0 && bar.surfaceOpacity > 0.0));
     final scaffoldExplicitTopEdge = topEdgeFade == true ||
         (topEdgeFade == null &&
             edgeFade &&
