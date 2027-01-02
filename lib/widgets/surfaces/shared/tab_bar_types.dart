@@ -87,6 +87,7 @@ class JellyClipper extends CustomClipper<Path> {
     this.direction = Axis.horizontal,
     this.exactWidth,
     this.exactOffset,
+    this.cellInset = EdgeInsets.zero,
   });
 
   /// The number of items.
@@ -133,6 +134,10 @@ class JellyClipper extends CustomClipper<Path> {
   /// Optional exact pill left offset in logical pixels (horizontal scrollable
   /// mode).
   final double? exactOffset;
+
+  /// Inset of the pill inside its own cell, matching
+  /// [AnimatedGlassIndicator.cellInset]. Ignored with [exactWidth].
+  final EdgeInsets cellInset;
 
   /// Threshold for clip recalculation optimization.
   ///
@@ -194,12 +199,12 @@ class JellyClipper extends CustomClipper<Path> {
         indicatorPadding.top + cellHeight,
         double.infinity,
       );
-      paddedRect = Rect.fromLTRB(
+      paddedRect = cellInset.deflateRect(Rect.fromLTRB(
         indicatorPadding.left,
         top,
         size.width - indicatorPadding.right,
         bottom,
-      );
+      ));
       // Matches AnimatedGlassIndicator's axis rotation for vertical travel.
       resolvedExpansion = EdgeInsets.fromLTRB(
         expansion.top,
@@ -227,12 +232,12 @@ class JellyClipper extends CustomClipper<Path> {
         indicatorPadding.left + tabWidth,
         double.infinity,
       );
-      paddedRect = Rect.fromLTRB(
+      paddedRect = cellInset.deflateRect(Rect.fromLTRB(
         left,
         indicatorPadding.top,
         right,
         size.height - indicatorPadding.bottom,
-      );
+      ));
       resolvedExpansion = expansion;
     }
 
@@ -292,6 +297,7 @@ class JellyClipper extends CustomClipper<Path> {
         jelly == oldClipper.jelly &&
         clampExpansionToTrack == oldClipper.clampExpansionToTrack &&
         indicatorPadding == oldClipper.indicatorPadding &&
+        cellInset == oldClipper.cellInset &&
         direction == oldClipper.direction &&
         exactMatch &&
         (alignment.x - oldClipper.alignment.x).abs() < _recalcThreshold &&

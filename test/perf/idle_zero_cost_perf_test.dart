@@ -315,8 +315,8 @@ void main() {
           expect(tester.binding.hasScheduledFrame, isFalse);
 
           // Lifting mounts the 3rd inner-shadow indicator; settling releases it.
-          final center = tester.getCenter(find.byType(GlassSegmentedControl));
-          final gesture = await tester.startGesture(center);
+          final gesture = await tester
+              .startGesture(tester.getCenter(find.text('Day').first));
           await tester.pump(const Duration(milliseconds: 50));
           await tester.pump(const Duration(milliseconds: 50));
           expect(find.byType(AnimatedGlassIndicator), findsNWidgets(3));

@@ -46,6 +46,7 @@ class IndicatorJellyPhysics {
     this.travelStretchBounce = 0.15,
     this.travelStretchHold = const Duration(milliseconds: 120),
     this.travelStretchRelaxDuration = const Duration(milliseconds: 325),
+    this.travelStretchLead = 1.0,
     this.travelThinning = 0.55,
     this.travelFlatten = 0.04,
     this.travelFlattenDuration = const Duration(milliseconds: 350),
@@ -62,6 +63,8 @@ class IndicatorJellyPhysics {
     this.dragVelocityThinning = 0.0,
   })  : assert(travelStretchBounce >= -1.0 && travelStretchBounce < 1.0,
             'travelStretchBounce must be in [-1.0, 1.0)'),
+        assert(travelStretchLead >= 0.0 && travelStretchLead <= 1.0,
+            'travelStretchLead must be in [0.0, 1.0]'),
         assert(trailingBounce >= -1.0 && trailingBounce < 1.0,
             'trailingBounce must be in [-1.0, 1.0)'),
         assert(squishAnchor >= 0.0 && squishAnchor <= 1.0,
@@ -72,8 +75,34 @@ class IndicatorJellyPhysics {
         assert(dragVelocityThinning >= 0.0 && dragVelocityThinning <= 0.5,
             'dragVelocityThinning must be in [0.0, 0.5]');
 
-  /// The measured native motion (the default).
+  /// The measured native `UITabBar` motion (the default for [GlassTabBar]).
   static const IndicatorJellyPhysics native = IndicatorJellyPhysics();
+
+  /// The measured native `UISegmentedControl` motion (the default for
+  /// [GlassSegmentedControl]).
+  ///
+  /// Fitted to the `_UILiquidLensView` frames of 2-, 3- and 5-segment controls
+  /// on the iOS 27.3 simulator, tapped over one to four segments. Unlike the
+  /// tab bar, the edge facing the destination never runs ahead: the travel
+  /// stretch comes entirely from the trailing edge ([travelStretchLead]) and
+  /// builds up until the lens lands. Dragging matches [native].
+  static const IndicatorJellyPhysics segmentedControl = IndicatorJellyPhysics(
+    travelStretch: 0.16,
+    travelStretchDuration: Duration(milliseconds: 800),
+    travelStretchBounce: 0.6,
+    travelStretchHold: Duration(milliseconds: 230),
+    travelStretchRelaxDuration: Duration(milliseconds: 195),
+    travelStretchLead: 0.0,
+    travelThinning: 0.95,
+    travelFlattenDuration: Duration(milliseconds: 800),
+    travelFlattenHold: Duration(milliseconds: 290),
+    travelFlattenRelaxDuration: Duration(milliseconds: 155),
+    trailingDuration: Duration(milliseconds: 700),
+    trailingBounce: 0.36,
+    squishAnchor: 0.92,
+    compressionBulge: 0.95,
+    maxCompression: 0.18,
+  );
 
   /// No jelly: the indicator keeps the classic velocity squash.
   static const IndicatorJellyPhysics disabled =
@@ -100,6 +129,11 @@ class IndicatorJellyPhysics {
   /// Duration of the critically damped spring that relaxes the travel
   /// stretch.
   final Duration travelStretchRelaxDuration;
+
+  /// Share of the travel stretch that pulls the leading edge ahead of the
+  /// pill, from `1` (all of it, as in `UITabBar`) to `0` (the trailing edge
+  /// lags behind instead, as in `UISegmentedControl`).
+  final double travelStretchLead;
 
   /// Vertical thinning per unit of travel stretch.
   final double travelThinning;
@@ -191,6 +225,7 @@ class IndicatorJellyPhysics {
     double? travelStretchBounce,
     Duration? travelStretchHold,
     Duration? travelStretchRelaxDuration,
+    double? travelStretchLead,
     double? travelThinning,
     double? travelFlatten,
     Duration? travelFlattenDuration,
@@ -215,6 +250,7 @@ class IndicatorJellyPhysics {
       travelStretchHold: travelStretchHold ?? this.travelStretchHold,
       travelStretchRelaxDuration:
           travelStretchRelaxDuration ?? this.travelStretchRelaxDuration,
+      travelStretchLead: travelStretchLead ?? this.travelStretchLead,
       travelThinning: travelThinning ?? this.travelThinning,
       travelFlatten: travelFlatten ?? this.travelFlatten,
       travelFlattenDuration:
@@ -243,6 +279,7 @@ class IndicatorJellyPhysics {
       other.travelStretchBounce == travelStretchBounce &&
       other.travelStretchHold == travelStretchHold &&
       other.travelStretchRelaxDuration == travelStretchRelaxDuration &&
+      other.travelStretchLead == travelStretchLead &&
       other.travelThinning == travelThinning &&
       other.travelFlatten == travelFlatten &&
       other.travelFlattenDuration == travelFlattenDuration &&
@@ -266,6 +303,7 @@ class IndicatorJellyPhysics {
         travelStretchBounce,
         travelStretchHold,
         travelStretchRelaxDuration,
+        travelStretchLead,
         travelThinning,
         travelFlatten,
         travelFlattenDuration,
@@ -401,8 +439,10 @@ class IndicatorJelly {
     final separation = (lead - trail) * (itemCount - 1) / 2;
 
     // Movement of each edge, as a fraction of the width (positive = right).
-    var right = math.max(stretch, 0.0);
-    var left = math.min(stretch, 0.0);
+    final ahead = stretch * physics.travelStretchLead;
+    final behind = ahead - stretch;
+    var right = math.max(stretch >= 0 ? ahead : behind, 0.0);
+    var left = math.min(stretch >= 0 ? behind : ahead, 0.0);
     var scaleY = 1.0 - physics.travelThinning * stretch.abs() - flatten;
     var dragAccelThinning = 0.0;
 

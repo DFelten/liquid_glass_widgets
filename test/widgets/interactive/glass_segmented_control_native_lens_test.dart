@@ -216,7 +216,8 @@ void main() {
       final geom = warp.lensGeometry(const Size(88, 168));
       // Inner track is 40x120 (shifted by _kLensBleed=24). Top segment center y = 24 + 20 = 44.
       expect(geom.rrect.center.dy, closeTo(44.0, 0.5));
-      expect(geom.rrect.height, closeTo(40.0, 0.5));
+      // 2 pt of `padding` inset the pill inside its 40 pt segment.
+      expect(geom.rrect.height, closeTo(36.0, 0.5));
     });
 
     testWidgets('mirrors lens geometry in RTL layout', (tester) async {
@@ -282,11 +283,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Press and hold so thickness ramps above 0.15 (glassPhase == 1.0).
-      final center = tester.getCenter(find.byType(GlassSegmentedControl));
-      final gesture = await tester.startGesture(center);
+      // Hold the selected segment until the lens is fully lifted.
+      final box = tester.getRect(find.byType(GlassSegmentedControl));
+      final gesture = await tester
+          .startGesture(Offset(box.left + box.width / 6, box.center.dy));
       await tester.pump(const Duration(milliseconds: 100));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 600));
 
       final overlayDayStyle = tester
           .widget<AnimatedDefaultTextStyle>(

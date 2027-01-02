@@ -405,6 +405,11 @@ class GlassSegmentedControl extends StatefulWidget {
   /// Padding around the indicator inside the background.
   ///
   /// Defaults to 2 pixels on all sides.
+  ///
+  /// As in `UISegmentedControl`, the segments split the whole track and up to
+  /// 2 pixels of this inset the pill inside its own segment; anything beyond
+  /// insets the track. In [GlassSegmentedControl.scrollable] all of it insets
+  /// the track.
   final EdgeInsetsGeometry padding;
 
   // ===========================================================================
@@ -413,14 +418,18 @@ class GlassSegmentedControl extends StatefulWidget {
 
   /// Text style for the selected segment.
   ///
-  /// If null, uses default style with fontSize 13, fontWeight w600,
-  /// and white color.
+  /// If null, uses fontSize 13, fontWeight w600 (w500 with
+  /// [GlassThemeData.ios27]) and the label color. With [GlassThemeData.ios27],
+  /// Apple's system font also gets the native font grade, unless this style
+  /// sets a font family or weight.
   final TextStyle? selectedTextStyle;
 
   /// Text style for unselected segments.
   ///
-  /// If null, uses default style with fontSize 13, fontWeight w500,
-  /// and white color at 60% opacity.
+  /// If null, uses fontSize 13, fontWeight w500 and the label color at 60%
+  /// opacity. Native themes use w400 and the full label color;
+  /// [GlassThemeData.ios27] also applies the native font grade, as described
+  /// for [selectedTextStyle].
   final TextStyle? unselectedTextStyle;
 
   /// Optional foreground color (text and icon) for the selected segment while
@@ -477,8 +486,8 @@ class GlassSegmentedControl extends StatefulWidget {
   /// Physics of the native iOS jelly that stretches the indicator while it
   /// travels and squishes it when it lands.
   ///
-  /// Defaults to [IndicatorJellyPhysics.native], measured from UIKit. Change
-  /// single values with [IndicatorJellyPhysics.copyWith], or pass
+  /// Defaults to [IndicatorJellyPhysics.segmentedControl], measured from UIKit.
+  /// Change single values with [IndicatorJellyPhysics.copyWith], or pass
   /// [IndicatorJellyPhysics.disabled] for the classic velocity squash.
   /// Applies to horizontal controls; not used when [direction] is
   /// [Axis.vertical] or on [GlassSegmentedControl.scrollable].
@@ -692,6 +701,8 @@ class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
   static const _ios27LightBg = Color(0x21767680);
   static const _defaultDarkBg = Color(0x3D787880);
 
+  static const double _kPillInset = 2.0;
+
   @override
   Widget build(BuildContext context) {
     final themeStyle = GlassTheme.maybeOf(context)?.data.style;
@@ -780,6 +791,17 @@ class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
     // SizedBox sets the height without clipping. DecoratedBox paints the
     // background without enforcing a clip — jelly expansion can overflow freely.
     final isVertical = widget.direction == Axis.vertical;
+
+    // Like UISegmentedControl, segments split the whole track and the pill is
+    // inset inside its own segment. Padding beyond the native 2 pt still
+    // insets the track.
+    final padding = widget.padding.resolve(Directionality.of(context));
+    double inset(double value) => value.clamp(0.0, _kPillInset);
+    final pillInset = isVertical
+        ? EdgeInsets.only(
+            top: inset(padding.top), bottom: inset(padding.bottom))
+        : EdgeInsets.only(
+            left: inset(padding.left), right: inset(padding.right));
     final control = SizedBox(
       width: isVertical ? widget.height : null,
       height: isVertical
@@ -791,7 +813,7 @@ class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
           borderRadius: GlassDefaults.safeBorderRadius(widget.borderRadius),
         ),
         child: Padding(
-          padding: widget.padding,
+          padding: padding - pillInset,
           child: SegmentedControlContent(
             segments: widget.segments,
             direction: widget.direction,
@@ -808,6 +830,7 @@ class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
             indicatorJelly: widget.indicatorJelly,
             indicatorLens: widget.indicatorLens,
             indicatorExpansion: widget.indicatorExpansion,
+            indicatorInset: pillInset,
             borderRadius: widget.borderRadius,
             indicatorBorderRadius: widget.indicatorBorderRadius,
             quality: effectiveQuality,

@@ -176,6 +176,17 @@ class AnimatedGlassIndicator extends StatelessWidget {
   /// rather than matching the tab-bar selection sentinel.
   final bool allowDefaultTabSelection;
 
+  /// Opacity of the solid resting pill, cross-faded with the glass: the glass
+  /// shows at `1 - fillOpacity`, independent of how far [thickness] has grown
+  /// the lens.
+  ///
+  /// When `null`, both follow [thickness] and the pill is gone at `0.15`.
+  final double? fillOpacity;
+
+  /// Inset of the pill inside its own cell, as in `UISegmentedControl`. Unlike
+  /// [padding] it doesn't move the cells. Ignored with [exactWidth].
+  final EdgeInsets cellInset;
+
   /// Creates a new [AnimatedGlassIndicator].
   const AnimatedGlassIndicator({
     super.key,
@@ -204,7 +215,12 @@ class AnimatedGlassIndicator extends StatelessWidget {
     this.lensOptics,
     this.paintInnerShadow,
     this.allowDefaultTabSelection = true,
-  });
+    this.fillOpacity,
+    this.cellInset = EdgeInsets.zero,
+  }) : assert(
+          fillOpacity == null || (fillOpacity >= 0.0 && fillOpacity <= 1.0),
+          'fillOpacity must be in [0.0, 1.0]',
+        );
 
   /// The iOS 27-calibrated default glass settings for all indicator pills.
   ///
@@ -451,7 +467,8 @@ class AnimatedGlassIndicator extends StatelessWidget {
     // (rimShade > 0), render the iOS 27 _UITabSelectionView color-matrix
     // equivalent (2-pass colorBurn + srcOver) directly into the bar's canvas
     // without an offscreen Opacity layer.
-    final backgroundOpacity = (1.0 - (thickness / 0.15)).clamp(0.0, 1.0);
+    final backgroundOpacity =
+        fillOpacity ?? (1.0 - (thickness / 0.15)).clamp(0.0, 1.0);
     final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
     final isDefaultTabSelection = allowDefaultTabSelection &&
         (indicatorColor == CupertinoColors.white.withValues(alpha: .1) ||
@@ -500,7 +517,8 @@ class AnimatedGlassIndicator extends StatelessWidget {
     // 2. Glass Indicator (Active/Dragging state)
     // We fade the glass in/out by setting `visibility` on the settings rather
     // than wrapping the widget in `Opacity`.
-    final fade = thickness.clamp(0.0, 1.0);
+    final fade =
+        fillOpacity != null ? 1.0 - fillOpacity! : thickness.clamp(0.0, 1.0);
 
     // Stabilise the pinch UV shift against jelly spring micro-oscillation.
     //
@@ -535,7 +553,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
       shape: shape,
       settings: effectiveSettings,
       quality: quality,
-      interactionIntensity: thickness,
+      interactionIntensity: fillOpacity != null ? fade : thickness,
       backgroundKey: backgroundKey,
       clipExpansion:
           isVertical ? _jellyClipExpansionVertical : _jellyClipExpansion,
@@ -605,8 +623,9 @@ class AnimatedGlassIndicator extends StatelessWidget {
     // below will apply a sub-pixel shift/scale. If we pre-rasterise the glass
     // with a RepaintBoundary, the pre-computed AA will misalign with the pixel
     // grid during the transform, causing stair-stepping on the edges.
-    final interactiveIndicator =
-        thickness > 0.01 ? shadowedGlass : const SizedBox.expand();
+    final interactiveIndicator = (fillOpacity != null ? fade : thickness) > 0.01
+        ? shadowedGlass
+        : const SizedBox.expand();
 
     // Standard: background pill included inside Transform so the solid pill
     // carries the jelly squish visually. The glass lens alone is too
@@ -780,7 +799,9 @@ class AnimatedGlassIndicator extends StatelessWidget {
           widthFactor: direction == Axis.horizontal ? 1 / itemCount : null,
           heightFactor: direction == Axis.vertical ? 1 / itemCount : null,
           alignment: alignment,
-          child: indicatorBody,
+          child: cellInset == EdgeInsets.zero
+              ? indicatorBody
+              : Padding(padding: cellInset, child: indicatorBody),
         ),
       );
     }

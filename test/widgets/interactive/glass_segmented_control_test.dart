@@ -1028,7 +1028,7 @@ void main() {
       final gesture =
           await tester.startGesture(tester.getCenter(find.text('Day')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump(const Duration(milliseconds: 600));
 
       final pressedColor = resolvedTextColor(tester, 'Day');
       expect(
@@ -1086,7 +1086,7 @@ void main() {
       var gesture =
           await tester.startGesture(tester.getCenter(find.text('Fixed A')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump(const Duration(milliseconds: 600));
 
       expect(resolvedTextColor(tester, 'Fixed A'), equals(customLensColor));
 

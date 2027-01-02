@@ -53,6 +53,22 @@ void main() {
       expect(_right(j), closeTo(0, 1e-9));
     });
 
+    test('travelStretchLead 0 leaves the trailing edge behind instead', () {
+      for (final direction in [1.0, -1.0]) {
+        final j = IndicatorJelly.resolve(
+          lead: 0,
+          trail: 0,
+          itemCount: 5,
+          travelDirection: direction,
+          dragging: false,
+          stretch: 0.1 * direction,
+          physics: IndicatorJellyPhysics.segmentedControl,
+        );
+        expect(j.scaleX, closeTo(1.1, 1e-9));
+        expect(j.offsetX, closeTo(-0.05 * direction, 1e-9));
+      }
+    });
+
     test('the landing squish comes from the trailing edge and bulges', () {
       const physics = IndicatorJellyPhysics.native;
       final j = IndicatorJelly.resolve(
